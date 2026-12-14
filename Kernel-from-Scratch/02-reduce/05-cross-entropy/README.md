@@ -38,8 +38,11 @@ void solve(const float* logits, const int* true_labels, float* loss, int N, int 
 
 ## 面试写法
 
-每行用减最大值的方式求 `exp_sum`，再用 `(maximum - logits[label]) + log(exp_sum)` 得到行损失。直接读取正确类别的分数，融合行统计和标签读取，只写最终损失。
+先看一个样本。设目标类别的分数为 `target_logit`，行最大值为 `row_max`，减去最大值后的指数和为 `exp_sum`。由负对数似然可得 `row_loss = (row_max - target_logit) + log(exp_sum)`。所以一行只需要两个统计量和一个目标类别分数，可以省去整张概率矩阵的写回。
 
-一个 block 可以按步长处理多行。线程 0 累加这些行的损失，最后除以样本数，每个 block 只提交一次结果。多个 block 竞争一个标量时，通过原子加合并。
+1. **行内沿类别归约。** `reduce_logits` 中的 128 个线程合作处理一行。题目最多 1000 类，每线程缓存 8 个位置即可覆盖整行。越过行尾的位置填 `-∞`，在指数和中贡献零。
+2. **跨行求 batch 平均。** `cross_entropy` 中每个 block 从自己的行号开始，按 `gridDim.x` 跨行。线程 0 按上式计算行损失，累加为 `block_loss_sum`，最后除以整个 batch 的样本数 `N`。
+
+单个 block 直接写结果。多个 block 时，`solve` 先清零输出，每个 block 只做一次原子加。这样多次调用同一输出地址时，每次得到的都是当前 batch 的损失。
 
 前置练习见 [Row Softmax](../04-row-softmax/README.md)。

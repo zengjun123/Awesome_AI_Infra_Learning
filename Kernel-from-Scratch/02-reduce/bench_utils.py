@@ -9,7 +9,7 @@ import torch
 from torch.utils.benchmark import Timer
 
 
-def load_solver(bench_file, *parameter_types):
+def load_solver(bench_file, *parameter_types, source_name="solve.cu"):
     folder = Path(bench_file).resolve().parent
 
     major, minor = torch.cuda.get_device_capability()
@@ -33,7 +33,7 @@ def load_solver(bench_file, *parameter_types):
         source = Path(temp) / "entry.cu"
         library = source.with_suffix(".so")
         source.write_text(
-            '#include "solve.cu"\n'
+            f'#include "{source_name}"\n'
             f'extern "C" void run({params}) {{ solve({", ".join(names)}); }}\n'
         )
         subprocess.run(
